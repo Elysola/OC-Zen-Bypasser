@@ -1,0 +1,124 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/rhencloud/oc-zen-bypasser/internal/auth"
+	"github.com/rhencloud/oc-zen-bypasser/internal/config"
+	"github.com/rhencloud/oc-zen-bypasser/internal/logger"
+	"github.com/rhencloud/oc-zen-bypasser/internal/pool"
+	"github.com/rhencloud/oc-zen-bypasser/internal/proxy"
+	"github.com/rhencloud/oc-zen-bypasser/internal/server"
+	"github.com/rhencloud/oc-zen-bypasser/internal/stats"
+	"github.com/rhencloud/oc-zen-bypasser/internal/webui"
+)
+
+var version = "1.18.31"
+
+func main() {
+	var cfgPath string
+	flag.StringVar(&cfgPath, "config", "config.yaml", "path to config file")
+	flag.Parse()
+
+	log := logger.Init()
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		log.Error("load config", "err", err.Error())
+		os.Exit(1)
+	}
+	log.Info("config loaded", "listen", cfg.Server.Listen, "admin", cfg.Server.AdminListen,
+		"upstream", cfg.Upstream.Base, "version", version)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st := stats.New()
+
+	store, err := auth.OpenStore(cfg.Server.DBPath)
+	if err != nil {
+		log.Error("open store", "err", err.Error())
+		os.Exit(1)
+	}
+	defer store.Close()
+
+	var seed []auth.Key
+	for _, kc := range cfg.Keys {
+		enabled := true
+		if kc.Enabled != nil {
+			enabled = *kc.Enabled
+		}
+		k := auth.Key{Name: kc.Name, Token: kc.Key, Models: kc.Models, Enabled: enabled}
+		if k.Name == "" {
+			k.Name = "seed-" + time.Now().Format("150405")
+		}
+		seed = append(seed, k)
+	}
+	if err := store.Seed(seed); err != nil {
+		log.Error("seed keys", "err", err.Error())
+		os.Exit(1)
+	}
+
+	id := proxy.NewIdentity(cfg.Session.RotateEvery, "oc-zen-bypasser", version, runtime.GOOS, runtime.GOARCH)
+	client := proxy.NewClient(cfg.Upstream.Base, id, cfg.Upstream.ApiKey, proxy.Timeouts{
+		Connect:   cfg.Timeout.Connect,
+		TLS:       cfg.Timeout.TLS,
+		FirstByte: cfg.Timeout.FirstByte,
+	})
+
+	mc := proxy.NewModelCache(5*time.Minute, func(cctx context.Context) ([]proxy.Model, error) {
+		return proxy.FetchModels(cctx, cfg.Upstream.Base, client.IdentityHeaders)
+	})
+	if err := mc.RefreshNow(ctx); err != nil {
+		log.Warn("initial models fetch failed (will retry)", "err", err.Error())
+	}
+	go mc.Run(ctx)
+
+	p := pool.NewPool(cfg.Pool.MinHealthy, cfg.Pool.Validate, cfg.Pool.CheckInterval)
+	var providers []pool.Provider
+	if len(cfg.Pool.Providers.Static.Proxies) > 0 {
+		providers = append(providers, pool.NewStaticProvider("static", cfg.Pool.Providers.Static.Proxies))
+	}
+	if cfg.Pool.Providers.FreeSources.Enabled {
+		urls := cfg.Pool.Providers.FreeSources.URLs
+		if len(urls) == 0 {
+			urls = pool.DefaultFreeSources()
+		}
+		providers = append(providers, pool.NewScrapeProvider("free", urls))
+	}
+	p.Refresh(ctx, providers)
+	log.Info("proxy pool", "count", p.Count(), "providers", len(providers))
+	go p.Run(ctx, client.Probe)
+
+	srv := server.New(cfg, store, p, client, mc, st, log)
+	admin := webui.NewAdmin(cfg.Server.AdminToken, store, p, mc, st)
+
+	mainServer := &http.Server{Addr: cfg.Server.Listen, Handler: srv.Handler()}
+	adminServer := &http.Server{Addr: cfg.Server.AdminListen, Handler: admin.Handler()}
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- mainServer.ListenAndServe() }()
+	go func() { errCh <- adminServer.ListenAndServe() }()
+	log.Info("servers started", "main", cfg.Server.Listen, "admin", cfg.Server.AdminListen)
+
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("server error", "err", err.Error())
+		}
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = mainServer.Shutdown(shutdownCtx)
+	_ = adminServer.Shutdown(shutdownCtx)
+	log.Info("bye")
+}

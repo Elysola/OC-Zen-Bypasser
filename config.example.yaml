@@ -1,0 +1,42 @@
+server:
+  listen: "127.0.0.1:8080"     # 主 API 监听地址（默认回环，远程访问走外部反代 TLS）
+  adminListen: "127.0.0.1:8081" # WebUI / 管理 API 监听地址
+  adminToken: "change-me"       # WebUI 管理凭据（X-Admin-Token 头），可留空=本机免密
+  dbPath: "oczen.db"            # bbolt 嵌入式存储（API key 动态管理）
+
+upstream:
+  base: "https://opencode.ai/zen/v1"
+
+keys:
+  - name: "alice"
+    key: "sk-xxx"        # 发给信任用户的 API key（非上游 key）
+    models: []           # 空 = 全部免费模型；可填模型白名单，如 [big-pickle, "mimo-v2.6-flash-free"]
+    enabled: true
+  # - name: "bob"
+  #   key: "sk-yyy"
+  #   models: ["big-pickle"]
+
+pool:
+  providers:
+    static:
+      proxies: []        # 静态代理列表，如 ["http://1.2.3.4:8080", "socks5://user:pass@1.2.3.4:1080"]
+    freeSources:
+      enabled: true      # 抓取公共免费代理列表
+      urls: []           # 空 = 使用内置默认 15 个源
+  minHealthy: 1          # 健康代理低于该值时全量重检
+  checkInterval: 60s     # 健康检查周期
+  validate: "full"       # 探活方式（full=真实 /models 请求）
+
+retry:
+  maxRetries: 3          # 429/连接失败等最多重试次数
+  retryStatuses: [429, 401, 403, 408, 425, 500, 502, 503, 504]
+  cooldown: 30s          # 代理失败后冷却时间
+
+timeout:
+  connect: 10s
+  tls: 10s
+  firstByte: 3s
+  total: 300s
+
+session:
+  rotateEvery: 5m        # 会话头轮换周期（对话粘性会话除外）
