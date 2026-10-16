@@ -18,7 +18,7 @@
 
 ```bash
 # 克隆仓库
-git clone https://github.com/ReCloudStudio/OC-Zen-Bypasser.git
+git clone https://github.com/Elysola/OC-Zen-Bypasser.git
 cd OC-Zen-Bypasser
 
 # 构建并运行
@@ -30,7 +30,7 @@ go build -o oc-zen-bypasser ./cmd/oc-zen-bypasser
 
 ```bash
 # 拉取官方镜像
-podman pull ghcr.io/recloudstudio/oc-zen-bypasser:latest
+podman pull ghcr.io/elysola/oc-zen-bypasser:latest
 
 # 运行容器
 podman run -d \
@@ -38,7 +38,7 @@ podman run -d \
   -p 8081:8081 \
   -e OCZEN_ADMIN_TOKEN=your-admin-token \
   -e OCZEN_DB=/data/oczen.db \
-  ghcr.io/recloudstudio/oc-zen-bypasser:latest
+  ghcr.io/elysola/oc-zen-bypasser:latest
 ```
 
 或本地构建：
