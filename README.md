@@ -92,6 +92,11 @@ pool:
     freeSources:
       enabled: true
       urls: []  # 空 = 使用内置默认 15 个源
+    localIPv6:
+      enabled: false
+      prefix: "2001:db8:1234::/56"  # 本机可用的 IPv6 段
+      interface: ""                 # 留空自动探测含该段 IPv6 的网卡
+      poolSize: 16                  # 池中地址数量
 
   minHealthy: 1
   checkInterval: 60s

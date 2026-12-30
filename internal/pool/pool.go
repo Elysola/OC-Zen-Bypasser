@@ -10,12 +10,13 @@ import (
 )
 
 type Proxy struct {
-	URL     string
-	Source  string
-	healthy bool
-	fails   int
-	disabled bool
-	lastUsed time.Time
+	URL           string
+	Source        string
+	IPv6          bool
+	healthy       bool
+	fails         int
+	disabled      bool
+	lastUsed      time.Time
 	cooldownUntil time.Time
 }
 
@@ -30,11 +31,11 @@ type Provider interface {
 }
 
 type Pool struct {
-	mu        sync.Mutex
-	proxies   map[string]*Proxy
-	order     []string
+	mu         sync.Mutex
+	proxies    map[string]*Proxy
+	order      []string
 	minHealthy int
-	validate  string
+	validate   string
 	checkEvery time.Duration
 
 	httpClient *http.Client
@@ -67,7 +68,7 @@ func (p *Pool) Add(proxyURL, source string) {
 	if _, ok := p.proxies[u]; ok {
 		return
 	}
-	p.proxies[u] = &Proxy{URL: u, Source: source}
+	p.proxies[u] = &Proxy{URL: u, Source: source, IPv6: strings.HasPrefix(source, "localIPv6")}
 	p.order = append(p.order, u)
 }
 
@@ -192,9 +193,104 @@ func (p *Pool) SetHealthy(proxyURL string, ok bool) {
 	}
 }
 
+type Refresher interface {
+	Provider
+	Size() int
+}
+
+func (p *Pool) Sync(ctx context.Context, r Refresher, onRemove func(url string)) {
+	urls, err := r.Fetch(ctx)
+	if err != nil {
+		return
+	}
+	src := r.Name()
+	p.mu.Lock()
+	had := make(map[string]bool)
+	healthy := 0
+	failed := make(map[string]bool)
+	now := time.Now()
+	for _, u := range p.order {
+		pr := p.proxies[u]
+		if pr == nil || !pr.IPv6 {
+			continue
+		}
+		had[u] = true
+		if pr.healthy && !pr.disabled && pr.cooldownUntil.Before(now) {
+			healthy++
+		} else if !pr.disabled {
+			failed[u] = true
+		}
+	}
+	for _, raw := range urls {
+		u := NormalizeScheme(raw)
+		if had[u] {
+			continue
+		}
+		had[u] = true
+		p.proxies[u] = &Proxy{URL: u, Source: src, IPv6: true}
+		p.order = append(p.order, u)
+	}
+	healthy = 0
+	for _, u := range p.order {
+		pr := p.proxies[u]
+		if pr != nil && pr.IPv6 && pr.healthy && !pr.disabled && pr.cooldownUntil.Before(now) {
+			healthy++
+		}
+	}
+	need := r.Size() - healthy
+	var drop []string
+	for _, u := range p.order {
+		if need <= 0 {
+			break
+		}
+		if failed[u] {
+			drop = append(drop, u)
+			need--
+		}
+	}
+	for _, u := range drop {
+		p.removeLocked(u)
+	}
+	p.mu.Unlock()
+	if onRemove != nil {
+		for _, u := range drop {
+			onRemove(u)
+		}
+	}
+}
+
+func (p *Pool) removeLocked(proxyURL string) {
+	if _, ok := p.proxies[proxyURL]; !ok {
+		return
+	}
+	delete(p.proxies, proxyURL)
+	for i, u := range p.order {
+		if u == proxyURL {
+			p.order = append(p.order[:i], p.order[i+1:]...)
+			if p.cursor > i {
+				p.cursor--
+			}
+			break
+		}
+	}
+}
+
+func (p *Pool) Remove(proxyURL string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.removeLocked(proxyURL)
+}
+
 func (p *Pool) Run(ctx context.Context, probe func(url string) bool) {
+	p.RunWithLocal(ctx, probe, nil, nil)
+}
+
+func (p *Pool) RunWithLocal(ctx context.Context, probe func(url string) bool, refresher Refresher, onRemove func(url string)) {
 	if p.checkEvery <= 0 {
 		p.checkEvery = 60 * time.Second
+	}
+	if refresher != nil {
+		p.Sync(ctx, refresher, onRemove)
 	}
 	t := time.NewTicker(p.checkEvery)
 	defer t.Stop()
@@ -204,6 +300,9 @@ func (p *Pool) Run(ctx context.Context, probe func(url string) bool) {
 			return
 		case <-t.C:
 			p.checkAll(probe)
+			if refresher != nil {
+				p.Sync(ctx, refresher, onRemove)
+			}
 		}
 	}
 }
