@@ -76,7 +76,7 @@ func (c *Client) buildTransport(proxyURL *url.URL) *http.Transport {
 			local := &net.TCPAddr{IP: ip}
 			d := &net.Dialer{Timeout: c.Timeouts.Connect, KeepAlive: 30 * time.Second, LocalAddr: local}
 			t.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-			t.DialContext = d.DialContext
+			t.DialContext = freebindDialer(d).DialContext
 		case "socks5", "socks5h":
 			auth := &proxy.Auth{}
 			if proxyURL.User != nil {
@@ -102,19 +102,6 @@ func (c *Client) buildTransport(proxyURL *url.URL) *http.Transport {
 func (c *Client) transportFor(proxyURL string) (*http.Transport, error) {
 	if proxyURL == "" {
 		return c.direct, nil
-	}
-	if strings.HasPrefix(proxyURL, "ip6://") {
-		t, err := c.buildTransportURL(proxyURL)
-		if err != nil {
-			return nil, err
-		}
-		c.mu.Lock()
-		if old := c.byProxy[proxyURL]; old != nil {
-			old.CloseIdleConnections()
-		}
-		c.byProxy[proxyURL] = t
-		c.mu.Unlock()
-		return t, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -156,18 +143,6 @@ func (c *Client) Do(ctx context.Context, path string, body []byte, proxyURL stri
 		req.Header.Set("Accept", "text/event-stream")
 	}
 	return t.RoundTrip(req)
-}
-
-func (c *Client) buildTransportURL(proxyURL string) (*http.Transport, error) {
-	u, err := url.Parse(proxyURL)
-	if err != nil {
-		return nil, fmt.Errorf("bad proxy url %q: %w", proxyURL, err)
-	}
-	t := c.buildTransport(u)
-	if t == nil {
-		return nil, fmt.Errorf("unsupported proxy scheme %q", u.Scheme)
-	}
-	return t, nil
 }
 
 // Probe 通过指定代理 GET /models 探活，返回是否可用。

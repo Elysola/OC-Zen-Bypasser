@@ -81,6 +81,7 @@ func (p *LocalIPv6Provider) Fetch(ctx context.Context) ([]string, error) {
 	if sub < 16 {
 		sub = 16
 	}
+	hostBytes := (sub + 7) / 8
 	prefix := p.Prefix.IP.To16()
 	maskBytes := make([]byte, 16)
 	for i := 0; i < 16; i++ {
@@ -94,18 +95,18 @@ func (p *LocalIPv6Provider) Fetch(ctx context.Context) ([]string, error) {
 	}
 	for tries := 0; len(out) < p.PoolSize && tries < p.PoolSize*8; tries++ {
 		ip := make(net.IP, 16)
-		rnd := make([]byte, (sub+7)/8)
+		rnd := make([]byte, hostBytes)
 		if _, err := rand.Read(rnd); err != nil {
 			return nil, err
 		}
-		copy(ip, rnd)
+		copy(ip[16-hostBytes:], rnd)
 		for i := 0; i < 16; i++ {
 			ip[i] = ip[i]&^maskBytes[i] | prefix[i]&maskBytes[i]
 		}
 		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
 			continue
 		}
-		u := "ip6://" + ip.String()
+		u := "ip6://[" + ip.String() + "]"
 		if seen[u] {
 			continue
 		}
