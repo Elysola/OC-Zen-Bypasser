@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -131,11 +132,21 @@ func main() {
 
 	mainServer := &http.Server{Addr: cfg.Server.Listen, Handler: mainHandler}
 	errCh := make(chan error, 2)
-	go func() { errCh <- mainServer.ListenAndServe() }()
+	mainLn, err := listenOn(cfg.Server.Listen)
+	if err != nil {
+		log.Error("listen main", "addr", cfg.Server.Listen, "err", err.Error())
+		os.Exit(1)
+	}
+	go func() { errCh <- mainServer.Serve(mainLn) }()
 	var adminServer *http.Server
 	if cfg.Server.AdminListen != "" {
 		adminServer = &http.Server{Addr: cfg.Server.AdminListen, Handler: adminHandler}
-		go func() { errCh <- adminServer.ListenAndServe() }()
+		adminLn, err := listenOn(cfg.Server.AdminListen)
+		if err != nil {
+			log.Error("listen admin", "addr", cfg.Server.AdminListen, "err", err.Error())
+			os.Exit(1)
+		}
+		go func() { errCh <- adminServer.Serve(adminLn) }()
 	}
 	log.Info("servers started", "main", cfg.Server.Listen, "admin", cfg.Server.AdminListen)
 
@@ -154,4 +165,26 @@ func main() {
 		_ = adminServer.Shutdown(shutdownCtx)
 	}
 	log.Info("bye")
+}
+
+func listenOn(name string) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(name)
+	if err != nil || port == "" || host == "" {
+		return net.Listen("tcp", name)
+	}
+	if net.ParseIP(host) != nil {
+		return net.Listen("tcp", name)
+	}
+	if iface, err := net.InterfaceByName(host); err == nil {
+		addrs, err := iface.Addrs()
+		if err == nil {
+			for _, a := range addrs {
+				ipn, ok := a.(*net.IPNet)
+				if ok && ipn.IP.To4() == nil {
+					return net.Listen("tcp", net.JoinHostPort(ipn.IP.String(), port))
+				}
+			}
+		}
+	}
+	return net.Listen("tcp", name)
 }
