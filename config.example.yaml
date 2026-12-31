@@ -1,6 +1,6 @@
 server:
   listen: "127.0.0.1:8080"     # 主 API 监听地址（默认回环，远程访问走外部反代 TLS）
-  adminListen: "127.0.0.1:8081" # WebUI / 管理 API 监听地址
+  adminListen: ""              # 留空 = WebUI / 管理 API 合并到主 API；填写则单独监听
   adminToken: "change-me"       # WebUI 管理凭据（X-Admin-Token 头），可留空=本机免密
   dbPath: "oczen.db"            # bbolt 嵌入式存储（API key 动态管理）
 

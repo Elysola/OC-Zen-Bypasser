@@ -86,9 +86,8 @@ type SessionConfig struct {
 func Default() Config {
 	return Config{
 		Server: ServerConfig{
-			Listen:      "127.0.0.1:8080",
-			AdminListen: "127.0.0.1:8081",
-			DBPath:      "oczen.db",
+			Listen: "127.0.0.1:8080",
+			DBPath: "oczen.db",
 		},
 		Upstream: UpstreamConfig{
 			Base: "https://opencode.ai/zen/v1",
@@ -135,12 +134,14 @@ func Load(path string) (Config, error) {
 
 func applyEnv(cfg *Config) {
 	set := func(key string, apply func()) {
-		if os.Getenv(key) != "" {
+		if v, ok := os.LookupEnv(key); ok && v != "" {
 			apply()
 		}
 	}
 	set("OCZEN_LISTEN", func() { cfg.Server.Listen = os.Getenv("OCZEN_LISTEN") })
-	set("OCZEN_ADMIN_LISTEN", func() { cfg.Server.AdminListen = os.Getenv("OCZEN_ADMIN_LISTEN") })
+	if v, ok := os.LookupEnv("OCZEN_ADMIN_LISTEN"); ok {
+		cfg.Server.AdminListen = v
+	}
 	set("OCZEN_ADMIN_TOKEN", func() { cfg.Server.AdminToken = os.Getenv("OCZEN_ADMIN_TOKEN") })
 	set("OCZEN_DB", func() { cfg.Server.DBPath = os.Getenv("OCZEN_DB") })
 	set("OCZEN_UPSTREAM_BASE", func() { cfg.Upstream.Base = os.Getenv("OCZEN_UPSTREAM_BASE") })

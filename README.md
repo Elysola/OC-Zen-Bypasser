@@ -35,7 +35,6 @@ podman pull ghcr.io/elysola/oc-zen-bypasser:latest
 # 运行容器
 podman run -d \
   -p 8080:8080 \
-  -p 8081:8081 \
   -e OCZEN_ADMIN_TOKEN=your-admin-token \
   -e OCZEN_DB=/data/oczen.db \
   ghcr.io/elysola/oc-zen-bypasser:latest
@@ -45,10 +44,10 @@ podman run -d \
 
 ```bash
 docker build -t oc-zen-bypasser:local .
-docker run -d -p 8080:8080 -p 8081:8081 -e OCZEN_ADMIN_TOKEN=your-admin-token oc-zen-bypasser:local
+docker run -d -p 8080:8080 -e OCZEN_ADMIN_TOKEN=your-admin-token oc-zen-bypasser:local
 ```
 
-访问 http://localhost:8080 测试 API，http://localhost:8081 访问 WebUI（密码：`your-admin-token`）。
+访问 http://localhost:8080/v1/... 调用 API，http://localhost:8080 访问 WebUI（密码：`your-admin-token`）。
 
 ### 使用环境变量
 
@@ -57,7 +56,7 @@ docker run -d -p 8080:8080 -p 8081:8081 -e OCZEN_ADMIN_TOKEN=your-admin-token oc
 | 变量名 | 说明 | 示例 |
 |--------|------|------|
 | `OCZEN_LISTEN` | 主 API 监听地址 | `0.0.0.0:8080` |
-| `OCZEN_ADMIN_LISTEN` | WebUI 监听地址 | `0.0.0.0:8081` |
+| `OCZEN_ADMIN_LISTEN` | WebUI 独立监听地址（默认空，与主 API 共用；填写则单独监听） | `0.0.0.0:8081` |
 | `OCZEN_ADMIN_TOKEN` | WebUI 管理密码 | `admintest` |
 | `OCZEN_DB` | bbolt 数据库路径 | `/data/oczen.db` |
 | `OCZEN_UPSTREAM_BASE` | 上游 API 地址 | `https://opencode.ai/zen/v1` |
@@ -70,7 +69,7 @@ docker run -d -p 8080:8080 -p 8081:8081 -e OCZEN_ADMIN_TOKEN=your-admin-token oc
 ```yaml
 server:
   listen: "127.0.0.1:8080"
-  adminListen: "127.0.0.1:8081"
+  adminListen: ""  # 留空 = WebUI 与主 API 共用监听
   adminToken: "change-me"
 
 upstream:
@@ -169,13 +168,13 @@ curl http://localhost:8080/v1/models \
 
 ## WebUI 说明
 
-启动后访问：
-- **API 查询**：`http://localhost:8081/api/keys` 列出所有 key
-- **模型管理**：`http://localhost:8081/api/models` 查看免费模型列表
-- **代理池状态**：`http://localhost:8081/api/pool` 查看代理健康 + 可手动启用/禁用
-- **统计面板**：`http://localhost:8081/api/stats` 按维度聚合统计
-- **日志查询**：`http://localhost:8081/api/logs` 查看最近日志
-- **首页**：`http://localhost:8081` 进入 Web UI 面板
+WebUI 默认与主 API 共用监听地址（`OCZEN_ADMIN_LISTEN` 为空时），访问 `http://localhost:8080` 进入面板；若配置了 `adminListen` 则单独的监听地址也提供相同管理接口。启动后访问：
+- **API 查询**：`http://localhost:8080/api/keys` 列出所有 key
+- **模型管理**：`http://localhost:8080/api/models` 查看免费模型列表
+- **代理池状态**：`http://localhost:8080/api/pool` 查看代理健康 + 可手动启用/禁用
+- **统计面板**：`http://localhost:8080/api/stats` 按维度聚合统计
+- **日志查询**：`http://localhost:8080/api/logs` 查看最近日志
+- **首页**：`http://localhost:8080` 进入 Web UI 面板
 
 **管理请求鉴权**：使用 `X-Admin-Token` 头（不是 `Authorization: Bearer`）。
 
@@ -183,17 +182,17 @@ curl http://localhost:8080/v1/models \
 
 ```bash
 # 添加新 key
-curl -X POST http://localhost:8081/api/keys \
+curl -X POST http://localhost:8080/api/keys \
   -H "X-Admin-Token: your-admin-token" \
   -H "Content-Type: application/json" \
   -d '{"name":"bob","token":"sk-xyz123","models":["big-pickle"]}'
 
 # 查看代理池
-curl http://localhost:8081/api/pool \
+curl http://localhost:8080/api/pool \
   -H "X-Admin-Token: your-admin-token"
 
 # 手动禁用代理
-curl -X POST http://localhost:8081/api/pool \
+curl -X POST http://localhost:8080/api/pool \
   -H "X-Admin-Token: your-admin-token" \
   -H "Content-Type: application/json" \
   -d '{"url":"http://1.2.3.4:8080","enabled":false}'

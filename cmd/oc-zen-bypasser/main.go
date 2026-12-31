@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -114,12 +115,24 @@ func main() {
 	srv := server.New(cfg, store, p, client, mc, st, log)
 	admin := webui.NewAdmin(cfg.Server.AdminToken, store, p, mc, st)
 
-	mainServer := &http.Server{Addr: cfg.Server.Listen, Handler: srv.Handler()}
-	adminServer := &http.Server{Addr: cfg.Server.AdminListen, Handler: admin.Handler()}
+	rootHandler := srv.Handler()
+	adminHandler := admin.Handler()
+	mainHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cfg.Server.AdminListen == "" && (strings.HasPrefix(r.URL.Path, "/api/") || !strings.HasPrefix(r.URL.Path, "/v1/")) {
+			adminHandler.ServeHTTP(w, r)
+			return
+		}
+		rootHandler.ServeHTTP(w, r)
+	})
 
+	mainServer := &http.Server{Addr: cfg.Server.Listen, Handler: mainHandler}
 	errCh := make(chan error, 2)
 	go func() { errCh <- mainServer.ListenAndServe() }()
-	go func() { errCh <- adminServer.ListenAndServe() }()
+	var adminServer *http.Server
+	if cfg.Server.AdminListen != "" {
+		adminServer = &http.Server{Addr: cfg.Server.AdminListen, Handler: adminHandler}
+		go func() { errCh <- adminServer.ListenAndServe() }()
+	}
 	log.Info("servers started", "main", cfg.Server.Listen, "admin", cfg.Server.AdminListen)
 
 	select {
@@ -133,6 +146,8 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = mainServer.Shutdown(shutdownCtx)
-	_ = adminServer.Shutdown(shutdownCtx)
+	if adminServer != nil {
+		_ = adminServer.Shutdown(shutdownCtx)
+	}
 	log.Info("bye")
 }

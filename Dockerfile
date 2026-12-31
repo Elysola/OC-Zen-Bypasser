@@ -10,10 +10,10 @@ FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/oc-zen-bypasser /oc-zen-bypasser
 COPY config.example.yaml /config.yaml
-EXPOSE 8080 8081
+EXPOSE 8080
 VOLUME ["/data"]
 # 容器内默认监听全网卡（env 覆盖会优先于配置文件中的同名字段）
 ENV OCZEN_LISTEN=0.0.0.0:8080 \
-    OCZEN_ADMIN_LISTEN=0.0.0.0:8081 \
+    OCZEN_ADMIN_LISTEN="" \
     OCZEN_DB=/data/oczen.db
 ENTRYPOINT ["/oc-zen-bypasser", "-config", "/config.yaml"]
