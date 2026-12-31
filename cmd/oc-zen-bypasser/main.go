@@ -93,9 +93,23 @@ func main() {
 		}
 		providers = append(providers, pool.NewScrapeProvider("free", urls))
 	}
+	var localRefresher pool.Refresher
+	if cfg.Pool.Providers.LocalIPv6.Enabled {
+		lp, err := pool.NewLocalIPv6Provider(cfg.Pool.Providers.LocalIPv6.Prefix, cfg.Pool.Providers.LocalIPv6.Interface, cfg.Pool.Providers.LocalIPv6.PoolSize)
+		if err != nil {
+			log.Error("localIPv6 pool init failed", "err", err.Error())
+			os.Exit(1)
+		}
+		if lp.Prefix != nil {
+			log.Info("local IPv6 pool", "prefix", lp.Prefix.String(), "interface", lp.Interface, "size", lp.PoolSize)
+			localRefresher = lp
+		} else {
+			log.Warn("localIPv6 enabled but prefix not set, skipped")
+		}
+	}
 	p.Refresh(ctx, providers)
 	log.Info("proxy pool", "count", p.Count(), "providers", len(providers))
-	go p.Run(ctx, client.Probe)
+	go p.RunWithLocal(ctx, client.Probe, localRefresher, client.Forget)
 
 	srv := server.New(cfg, store, p, client, mc, st, log)
 	admin := webui.NewAdmin(cfg.Server.AdminToken, store, p, mc, st)

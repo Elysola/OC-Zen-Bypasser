@@ -10,12 +10,13 @@ import (
 )
 
 type Proxy struct {
-	URL     string
-	Source  string
-	healthy bool
-	fails   int
-	disabled bool
-	lastUsed time.Time
+	URL           string
+	Source        string
+	IPv6          bool
+	healthy       bool
+	fails         int
+	disabled      bool
+	lastUsed      time.Time
 	cooldownUntil time.Time
 }
 
@@ -30,11 +31,11 @@ type Provider interface {
 }
 
 type Pool struct {
-	mu        sync.Mutex
-	proxies   map[string]*Proxy
-	order     []string
+	mu         sync.Mutex
+	proxies    map[string]*Proxy
+	order      []string
 	minHealthy int
-	validate  string
+	validate   string
 	checkEvery time.Duration
 
 	httpClient *http.Client
@@ -67,7 +68,7 @@ func (p *Pool) Add(proxyURL, source string) {
 	if _, ok := p.proxies[u]; ok {
 		return
 	}
-	p.proxies[u] = &Proxy{URL: u, Source: source}
+	p.proxies[u] = &Proxy{URL: u, Source: source, IPv6: strings.HasPrefix(source, "localIPv6")}
 	p.order = append(p.order, u)
 }
 
@@ -192,9 +193,114 @@ func (p *Pool) SetHealthy(proxyURL string, ok bool) {
 	}
 }
 
+type Refresher interface {
+	Provider
+	Size() int
+}
+
+func (p *Pool) Sync(ctx context.Context, r Refresher, onRemove func(url string)) {
+	urls, err := r.Fetch(ctx)
+	if err != nil {
+		return
+	}
+	src := r.Name()
+	size := r.Size()
+	p.mu.Lock()
+	now := time.Now()
+	isUsable := func(pr *Proxy) bool {
+		return pr != nil && pr.IPv6 && pr.healthy && !pr.disabled && pr.cooldownUntil.Before(now)
+	}
+	had := make(map[string]bool)
+	var healthy, pending, disabled []string
+	for _, u := range p.order {
+		pr := p.proxies[u]
+		if pr == nil || !pr.IPv6 {
+			continue
+		}
+		had[u] = true
+		switch {
+		case pr.disabled:
+			disabled = append(disabled, u)
+		case isUsable(pr):
+			healthy = append(healthy, u)
+		default:
+			pending = append(pending, u)
+		}
+	}
+	target := size - len(healthy) - len(disabled)
+	if target < 0 {
+		target = 0
+	}
+	var add []string
+	for _, raw := range urls {
+		if len(add) >= target {
+			break
+		}
+		u := NormalizeScheme(raw)
+		if had[u] {
+			continue
+		}
+		had[u] = true
+		add = append(add, u)
+	}
+	keepPending := target - len(add)
+	var drop []string
+	if keepPending < 0 {
+		keepPending = 0
+	}
+	if keepPending > len(pending) {
+		keepPending = len(pending)
+	}
+	drop = append(drop, pending[keepPending:]...)
+	pending = pending[:keepPending]
+	for _, u := range add {
+		p.proxies[u] = &Proxy{URL: u, Source: src, IPv6: true}
+		p.order = append(p.order, u)
+		pending = append(pending, u)
+	}
+	for _, u := range drop {
+		p.removeLocked(u)
+	}
+	p.mu.Unlock()
+	if onRemove != nil {
+		for _, u := range drop {
+			onRemove(u)
+		}
+	}
+}
+
+func (p *Pool) removeLocked(proxyURL string) {
+	if _, ok := p.proxies[proxyURL]; !ok {
+		return
+	}
+	delete(p.proxies, proxyURL)
+	for i, u := range p.order {
+		if u == proxyURL {
+			p.order = append(p.order[:i], p.order[i+1:]...)
+			if p.cursor > i {
+				p.cursor--
+			}
+			break
+		}
+	}
+}
+
+func (p *Pool) Remove(proxyURL string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.removeLocked(proxyURL)
+}
+
 func (p *Pool) Run(ctx context.Context, probe func(url string) bool) {
+	p.RunWithLocal(ctx, probe, nil, nil)
+}
+
+func (p *Pool) RunWithLocal(ctx context.Context, probe func(url string) bool, refresher Refresher, onRemove func(url string)) {
 	if p.checkEvery <= 0 {
 		p.checkEvery = 60 * time.Second
+	}
+	if refresher != nil {
+		p.Sync(ctx, refresher, onRemove)
 	}
 	t := time.NewTicker(p.checkEvery)
 	defer t.Stop()
@@ -204,6 +310,9 @@ func (p *Pool) Run(ctx context.Context, probe func(url string) bool) {
 			return
 		case <-t.C:
 			p.checkAll(probe)
+			if refresher != nil {
+				p.Sync(ctx, refresher, onRemove)
+			}
 		}
 	}
 }
@@ -216,6 +325,19 @@ func (p *Pool) checkAll(probe func(url string) bool) {
 		p.mu.Unlock()
 		urls = append(urls, all...)
 	}
+	seen := make(map[string]bool, len(urls))
+	for _, u := range urls {
+		seen[u] = true
+	}
+	p.mu.Lock()
+	for _, u := range p.order {
+		pr := p.proxies[u]
+		if pr != nil && pr.IPv6 && !pr.healthy && !pr.disabled && !seen[u] {
+			seen[u] = true
+			urls = append(urls, u)
+		}
+	}
+	p.mu.Unlock()
 	for _, u := range urls {
 		p.mu.Lock()
 		pr := p.proxies[u]

@@ -28,9 +28,9 @@ type Client struct {
 	Timeouts  Timeouts
 	DirectTLS bool
 
-	mu       sync.Mutex
-	direct   *http.Transport
-	byProxy  map[string]*http.Transport
+	mu      sync.Mutex
+	direct  *http.Transport
+	byProxy map[string]*http.Transport
 }
 
 func NewClient(base string, id *Identity, key string, to Timeouts) *Client {
@@ -59,7 +59,7 @@ func (c *Client) buildTransport(proxyURL *url.URL) *http.Transport {
 	t := &http.Transport{
 		DialContext:           dialer.DialContext,
 		ForceAttemptHTTP2:     true,
-		TLSHandshakeTimeout:    c.Timeouts.TLS,
+		TLSHandshakeTimeout:   c.Timeouts.TLS,
 		ResponseHeaderTimeout: c.Timeouts.FirstByte,
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       90 * time.Second,
@@ -68,6 +68,15 @@ func (c *Client) buildTransport(proxyURL *url.URL) *http.Transport {
 		t.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
 	} else {
 		switch strings.ToLower(proxyURL.Scheme) {
+		case "ip6":
+			ip := net.ParseIP(proxyURL.Hostname())
+			if ip == nil || ip.To4() != nil {
+				return nil
+			}
+			local := &net.TCPAddr{IP: ip}
+			d := &net.Dialer{Timeout: c.Timeouts.Connect, KeepAlive: 30 * time.Second, LocalAddr: local}
+			t.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+			t.DialContext = freebindDialer(d).DialContext
 		case "socks5", "socks5h":
 			auth := &proxy.Auth{}
 			if proxyURL.User != nil {
@@ -109,6 +118,15 @@ func (c *Client) transportFor(proxyURL string) (*http.Transport, error) {
 	}
 	c.byProxy[proxyURL] = t
 	return t, nil
+}
+
+func (c *Client) Forget(proxyURL string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t := c.byProxy[proxyURL]; t != nil {
+		t.CloseIdleConnections()
+		delete(c.byProxy, proxyURL)
+	}
 }
 
 func (c *Client) Do(ctx context.Context, path string, body []byte, proxyURL string, stream bool, extra http.Header) (*http.Response, error) {

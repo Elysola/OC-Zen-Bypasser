@@ -38,15 +38,23 @@ type KeyConfig struct {
 }
 
 type PoolConfig struct {
-	Providers    ProvidersConfig `yaml:"providers"`
-	MinHealthy   int             `yaml:"minHealthy"`
-	CheckInterval time.Duration  `yaml:"checkInterval"`
-	Validate     string          `yaml:"validate"`
+	Providers     ProvidersConfig `yaml:"providers"`
+	MinHealthy    int             `yaml:"minHealthy"`
+	CheckInterval time.Duration   `yaml:"checkInterval"`
+	Validate      string          `yaml:"validate"`
 }
 
 type ProvidersConfig struct {
-	Static      StaticConfig   `yaml:"static"`
+	Static      StaticConfig      `yaml:"static"`
 	FreeSources FreeSourcesConfig `yaml:"freeSources"`
+	LocalIPv6   LocalIPv6Config   `yaml:"localIPv6"`
+}
+
+type LocalIPv6Config struct {
+	Enabled   bool   `yaml:"enabled"`
+	Prefix    string `yaml:"prefix"`
+	Interface string `yaml:"interface"`
+	PoolSize  int    `yaml:"poolSize"`
 }
 
 type StaticConfig struct {
@@ -59,8 +67,8 @@ type FreeSourcesConfig struct {
 }
 
 type RetryConfig struct {
-	MaxRetries    int      `yaml:"maxRetries"`
-	RetryStatuses []int    `yaml:"retryStatuses"`
+	MaxRetries    int           `yaml:"maxRetries"`
+	RetryStatuses []int         `yaml:"retryStatuses"`
 	Cooldown      time.Duration `yaml:"cooldown"`
 }
 
