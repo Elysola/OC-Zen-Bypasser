@@ -25,9 +25,9 @@ pool:
       urls: []           # 空 = 使用内置默认 15 个源
     localIPv6:
       enabled: false     # 启用本机 IPv6 代理池（源地址绑定直连，绕过按 /64 限流）
-      prefix: ""         # 本机可用的 IPv6 段，如 "2001:db8:1234::/56"；拨号用 IPV6_FREEBIND，无需将地址配置到网卡
-      interface: ""      # 留空自动探测含该段 IPv6 的网卡
-      poolSize: 16       # 池中地址数量
+      prefix: ""         # 本机可用的 IPv6 段，如 "2001:db8:1234::/56"；拨号用 IPV6_FREEBIND
+      addresses: []      # 可选：显式指定地址列表；为空时按 prefix 枚举 /64 子网
+      interface: ""      # 留空自动探测包含该段 IPv6 的网卡
   minHealthy: 1          # 健康代理低于该值时全量重检
   checkInterval: 60s     # 健康检查周期
   validate: "full"       # 探活方式（full=真实 /models 请求）

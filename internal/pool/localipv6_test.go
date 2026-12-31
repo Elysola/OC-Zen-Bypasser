@@ -22,7 +22,7 @@ func (s stubRefresher) Fetch(ctx context.Context) ([]string, error) {
 
 func TestLocalIPv6Provider(t *testing.T) {
 	for _, prefix := range []string{"2001:db8:1234::/56", "2001:db8:1234::/64", "2001:db8::/112"} {
-		p, err := NewLocalIPv6Provider(prefix, "", 8)
+		p, err := NewLocalIPv6Provider(prefix, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -30,8 +30,8 @@ func TestLocalIPv6Provider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(urls) != 8 {
-			t.Fatalf("%s: want 8 urls, got %d", prefix, len(urls))
+		if len(urls) != 256 {
+			t.Fatalf("%s: want 256 urls, got %d", prefix, len(urls))
 		}
 		_, ipnet, _ := net.ParseCIDR(prefix)
 		seen := map[string]bool{}
@@ -50,7 +50,7 @@ func TestLocalIPv6Provider(t *testing.T) {
 			}
 		}
 	}
-	if _, err := NewLocalIPv6Provider("1.2.3.0/24", "", 1); err == nil {
+	if _, err := NewLocalIPv6Provider("1.2.3.0/24", "", nil); err == nil {
 		t.Fatal("expected error for ipv4 prefix")
 	}
 }
@@ -125,5 +125,19 @@ func TestCheckAllProbesPendingLocal(t *testing.T) {
 	}
 	if len(p.Healthy()) != 2 {
 		t.Fatalf("want 2 healthy, got %d", len(p.Healthy()))
+	}
+}
+
+func TestLocalIPv6ExplicitAddresses(t *testing.T) {
+	p, err := NewLocalIPv6Provider("", "", []string{"2001:db8:1:0::1", "2001:db8:1:1::1", "2001:db8:1:0::1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	urls, err := p.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(urls) != 2 || p.Size() != 2 {
+		t.Fatalf("want 2, got %v size=%d", urls, p.Size())
 	}
 }

@@ -51,10 +51,10 @@ type ProvidersConfig struct {
 }
 
 type LocalIPv6Config struct {
-	Enabled   bool   `yaml:"enabled"`
-	Prefix    string `yaml:"prefix"`
-	Interface string `yaml:"interface"`
-	PoolSize  int    `yaml:"poolSize"`
+	Enabled   bool     `yaml:"enabled"`
+	Prefix    string   `yaml:"prefix"`
+	Addresses []string `yaml:"addresses"`
+	Interface string   `yaml:"interface"`
 }
 
 type StaticConfig struct {

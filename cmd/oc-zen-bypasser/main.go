@@ -96,13 +96,17 @@ func main() {
 	}
 	var localRefresher pool.Refresher
 	if cfg.Pool.Providers.LocalIPv6.Enabled {
-		lp, err := pool.NewLocalIPv6Provider(cfg.Pool.Providers.LocalIPv6.Prefix, cfg.Pool.Providers.LocalIPv6.Interface, cfg.Pool.Providers.LocalIPv6.PoolSize)
+		lp, err := pool.NewLocalIPv6Provider(cfg.Pool.Providers.LocalIPv6.Prefix, cfg.Pool.Providers.LocalIPv6.Interface, cfg.Pool.Providers.LocalIPv6.Addresses)
 		if err != nil {
 			log.Error("localIPv6 pool init failed", "err", err.Error())
 			os.Exit(1)
 		}
-		if lp.Prefix != nil {
-			log.Info("local IPv6 pool", "prefix", lp.Prefix.String(), "interface", lp.Interface, "size", lp.PoolSize)
+		if lp.Prefix != nil || len(lp.Addresses) > 0 {
+			prefix := ""
+			if lp.Prefix != nil {
+				prefix = lp.Prefix.String()
+			}
+			log.Info("local IPv6 pool", "prefix", prefix, "interface", lp.Interface, "size", lp.Size())
 			localRefresher = lp
 		} else {
 			log.Warn("localIPv6 enabled but prefix not set, skipped")

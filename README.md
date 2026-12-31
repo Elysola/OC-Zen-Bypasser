@@ -94,8 +94,8 @@ pool:
     localIPv6:
       enabled: false
       prefix: "2001:db8:1234::/56"  # 本机可用的 IPv6 段（拨号启用 IPV6_FREEBIND，无需配置地址到网卡）
+      addresses: []                 # 可选：显式地址列表；为空时按 prefix 枚举 /64
       interface: ""                 # 留空自动探测含该段 IPv6 的网卡
-      poolSize: 16                  # 池中地址数量
 
   minHealthy: 1
   checkInterval: 60s
@@ -197,6 +197,27 @@ curl -X POST http://localhost:8080/api/pool \
   -H "Content-Type: application/json" \
   -d '{"url":"http://1.2.3.4:8080","enabled":false}'
 ```
+
+## 本机 IPv6 代理池（localIPv6）
+
+`pool.providers.localIPv6` 允许程序直接绑定本机可用的 IPv6 地址发起上游请求，不经过外部 HTTP/SOCKS 代理。适合服务商分配了一个 IPv6 前缀、需要从该前缀内多个地址出站的场景。
+
+```yaml
+pool:
+  providers:
+    localIPv6:
+      enabled: true
+      prefix: "2001:db8:1234::/56"  # 本机可用的 IPv6 前缀
+      addresses: []                 # 可选：显式地址列表；为空时按 prefix 枚举 /64
+      interface: ""                 # 留空自动探测包含该前缀的网卡
+```
+
+工作方式：
+- 启动时从前缀枚举 `/64` 子网地址（或使用 `addresses` 显式列表），以 `ip6://[地址]` 形式加入现有代理池并参与健康检查和失败冷却。`/56` 最多枚举 256 个 `/64` 地址，更短的前缀也最多保留 256 个，避免池无限膨胀。
+- 拨号时通过 `IPV6_FREEBIND` 绑定源地址，不需要把每个地址逐个配置到网卡；如果系统策略禁止非本地绑定，需要先在部署环境确认。
+- 健康检查会探测新增的本机地址，失败地址按现有代理池规则冷却并在同步时替换。
+
+Linux 侧的地址分配、绑定验证和公网测试步骤见 [Linux IPv6 实验指南](https://gist.github.com/w9auto/8b4268ebf54868dadfa65ceb236b40e4)。
 
 ## 项目架构
 
