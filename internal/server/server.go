@@ -48,8 +48,11 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		token = strings.TrimSpace(token)
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		if token == "" || token == authHeader {
+			token = strings.TrimSpace(r.Header.Get("x-api-key"))
+		}
 		k, err := s.keys.Validate(token)
 		if err != nil {
 			writeErr(w, http.StatusUnauthorized, "invalid_api_key", "invalid or disabled API key")
