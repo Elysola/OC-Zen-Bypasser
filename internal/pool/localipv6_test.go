@@ -2,6 +2,7 @@ package pool
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/url"
 	"testing"
@@ -52,6 +53,20 @@ func TestLocalIPv6Provider(t *testing.T) {
 	}
 	if _, err := NewLocalIPv6Provider("1.2.3.0/24", "", nil); err == nil {
 		t.Fatal("expected error for ipv4 prefix")
+	}
+}
+
+func TestLocalIPv6PrefixRepresentatives(t *testing.T) {
+	p, err := NewLocalIPv6Provider("2001:db8:1234::/56", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	urls, err := p.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(urls) != 256 || urls[0] != "ip6://[2001:db8:1234::10]" || urls[1] != "ip6://[2001:db8:1234:1::10]" || urls[255] != "ip6://[2001:db8:1234:ff::10]" {
+		t.Fatalf("unexpected representatives: %v %v %v", urls[0], urls[1], urls[len(urls)-1])
 	}
 }
 
@@ -139,5 +154,26 @@ func TestLocalIPv6ExplicitAddresses(t *testing.T) {
 	}
 	if len(urls) != 2 || p.Size() != 2 {
 		t.Fatalf("want 2, got %v size=%d", urls, p.Size())
+	}
+}
+
+func TestFixedAddressList(t *testing.T) {
+	addresses := make([]string, 0, 256)
+	for i := 0; i < 256; i++ {
+		addresses = append(addresses, fmt.Sprintf("2001:db8:1234:%02x::10", i))
+	}
+	p, err := NewLocalIPv6Provider("", "", addresses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Size(); got != 256 {
+		t.Fatalf("want 256, got %d", got)
+	}
+	urls, err := p.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(urls) != 256 || urls[0] != "ip6://[2001:db8:1234::10]" || urls[255] != "ip6://[2001:db8:1234:ff::10]" {
+		t.Fatalf("unexpected first/last: %v/%v", urls[0], urls[len(urls)-1])
 	}
 }

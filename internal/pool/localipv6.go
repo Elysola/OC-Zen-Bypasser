@@ -113,7 +113,7 @@ func (p *LocalIPv6Provider) Size() int {
 	ones, bits := p.Prefix.Mask.Size()
 	n := bits - ones
 	if n > 8 {
-		return 1 << 8
+		n = 8
 	}
 	if n < 0 {
 		return 0
@@ -147,12 +147,16 @@ func (p *LocalIPv6Provider) Fetch(ctx context.Context) ([]string, error) {
 		if n > 8 {
 			n = 8
 		}
-		base := p.Prefix.IP.To16()
-		mask := p.Prefix.Mask
 		for i := 0; i < (1 << n); i++ {
 			ip := make(net.IP, 16)
 			for j := 0; j < 16; j++ {
-				ip[j] = (base[j] & mask[j]) | (byte(i>>(8*(15-j))) &^ mask[j])
+				ip[j] = p.Prefix.IP.To16()[j] & p.Prefix.Mask[j]
+			}
+			if ones <= 56 && n >= 8 {
+				ip[(ones+7)/8] = byte(i)
+				ip[15] = 0x10
+			} else {
+				ip[15] = byte(i)
 			}
 			add(ip)
 		}
