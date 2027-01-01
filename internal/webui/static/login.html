@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OC Zen Bypasser · 登录</title>
+    <style>
+      :root { color-scheme: light dark; --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --border:#e2e8f0; --primary:#2563eb; --danger:#dc2626; }
+      @media (prefers-color-scheme: dark) { :root { --bg:#090e17; --card:#0f172a; --ink:#f8fafc; --muted:#94a3b8; --border:#1e293b; --primary:#70acfe; --danger:#f87171; } }
+      * { box-sizing: border-box; }
+      body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+      form { width:min(100%,400px); padding:28px; border:1px solid var(--border); border-radius:14px; background:var(--card); box-shadow:0 12px 32px rgba(15,23,42,.12); }
+      h1 { margin:0 0 8px; font-size:22px; }
+      p { margin:0 0 20px; color:var(--muted); font-size:14px; }
+      label { display:block; margin-bottom:8px; font-size:14px; font-weight:600; }
+      input { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:transparent; color:var(--ink); font:inherit; }
+      input:focus { outline:2px solid var(--primary); outline-offset:2px; }
+      button { width:100%; margin-top:16px; padding:10px 12px; border:0; border-radius:8px; background:var(--primary); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+      button:disabled { opacity:.6; cursor:wait; }
+      .error { min-height:20px; margin-top:10px; color:var(--danger); font-size:13px; }
+      .fine { margin-top:16px; font-size:12px; text-align:center; }
+    </style>
+  </head>
+  <body>
+    <form id="login" method="post" action="/login">
+      <h1>OC Zen Bypasser</h1>
+      <p>请输入管理令牌以打开管理面板。</p>
+      <label for="token">Admin Token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" placeholder="输入 X-Admin-Token" required>
+      <button id="submit" type="submit">登录</button>
+      <div class="error" id="error" role="alert"></div>
+      <p class="fine">令牌仅保存在当前浏览器本地。</p>
+    <script>
+      const form = document.getElementById('login');
+      const error = document.getElementById('error');
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const input = document.getElementById('token');
+        const token = input.value.trim();
+        error.textContent = '';
+        if (!token) { error.textContent = '请输入管理令牌'; return; }
+        const body = new URLSearchParams({ token });
+        const response = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+        if (!response.ok) { error.textContent = '管理令牌无效'; return; }
+        localStorage.setItem('adminToken', token);
+        window.location.href = '/';
+      });
+    </script>
+  </body>
+</html>

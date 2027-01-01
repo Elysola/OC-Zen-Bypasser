@@ -1,10 +1,13 @@
 package webui
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +20,8 @@ import (
 
 //go:embed static
 var staticFS embed.FS
+
+const adminCookie = "oczen_admin"
 
 type Admin struct {
 	token   string
@@ -51,9 +56,17 @@ func (a *Admin) Handler() http.Handler {
 	return mux
 }
 
+func (a *Admin) authorized(r *http.Request) bool {
+	if a.token == "" || r.Header.Get("X-Admin-Token") == a.token {
+		return true
+	}
+	c, err := r.Cookie(adminCookie)
+	return err == nil && c.Value == a.token
+}
+
 func (a *Admin) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.token == "" || r.Header.Get("X-Admin-Token") == a.token {
+		if a.authorized(r) {
 			next(w, r)
 			return
 		}
@@ -62,17 +75,68 @@ func (a *Admin) guard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (a *Admin) guardFile() http.HandlerFunc {
-	fs := http.FileServer(http.FS(staticFS))
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.token != "" && r.Header.Get("X-Admin-Token") != a.token {
+		switch r.URL.Path {
+		case "/login":
+			if r.Method == http.MethodPost {
+				a.handleLogin(w, r)
+				return
+			}
+			if data, err := staticFS.ReadFile("static/login.html"); err == nil {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(data)
+				return
+			}
+		case "/logout":
+			http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			if a.token != "" && !a.authorized(r) {
+				data, err := staticFS.ReadFile("static/login.html")
+				if err != nil {
+					writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+					return
+				}
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(data)
+				return
+			}
+			data, err := staticFS.ReadFile("static/index.html")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(data)
+			return
+		}
+		if !a.authorized(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 			return
 		}
-		if r.URL.Path == "/" {
-			r.URL.Path = "/index.html"
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		data, err := staticFS.ReadFile("static/" + path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
 		}
-		fs.ServeHTTP(w, r)
+		http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
 	}
+}
+
+func (a *Admin) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	if a.token != "" && r.FormValue("token") != a.token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: a.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *Admin) keysHandler(w http.ResponseWriter, r *http.Request) {
@@ -86,9 +150,9 @@ func (a *Admin) keysHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, list)
 	case http.MethodPost:
 		var in struct {
-			Name   string   `json:"name"`
-			Token  string   `json:"token"`
-			Models []string `json:"models"`
+			Name    string   `json:"name"`
+			Token   string   `json:"token"`
+			Models  []string `json:"models"`
 			Enabled *bool    `json:"enabled"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
@@ -178,7 +242,7 @@ func (a *Admin) logsHandler(w http.ResponseWriter, r *http.Request) {
 
 func (a *Admin) statusHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"uptime":  time.Since(a.started).String(),
+		"uptime":  formatDuration(time.Since(a.started)),
 		"keys":    lenKeys(a.keys),
 		"proxies": a.pool.Count(),
 		"healthy": len(a.pool.Healthy()),
@@ -198,4 +262,23 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func formatDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	d = d.Round(time.Millisecond)
+	h := int64(d / time.Hour)
+	d -= time.Duration(h) * time.Hour
+	m := int64(d / time.Minute)
+	d -= time.Duration(m) * time.Minute
+	s := float64(d) / float64(time.Second)
+	if h > 0 {
+		return fmt.Sprintf("%dh%dm%.3fs", h, m, s)
+	}
+	if m > 0 {
+		return fmt.Sprintf("%dm%.3fs", m, s)
+	}
+	return fmt.Sprintf("%.3fs", s)
 }

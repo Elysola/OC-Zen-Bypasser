@@ -177,3 +177,15 @@ func TestFixedAddressList(t *testing.T) {
 		t.Fatalf("unexpected first/last: %v/%v", urls[0], urls[len(urls)-1])
 	}
 }
+
+func TestFormatCooldown(t *testing.T) {
+	if got := formatCooldown(0); got != "" {
+		t.Fatalf("want empty, got %q", got)
+	}
+	if got := formatCooldown(10*time.Minute + 46*time.Second + 186*time.Millisecond); got != "10m46s" {
+		t.Fatalf("want 10m46s, got %q", got)
+	}
+	if got := formatCooldown(time.Hour + 2*time.Minute + 3*time.Second); got != "1h2m3s" {
+		t.Fatalf("want 1h2m3s, got %q", got)
+	}
+}

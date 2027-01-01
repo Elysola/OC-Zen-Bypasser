@@ -112,6 +112,7 @@ func (p *Pool) Status() []ProxyStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := make([]ProxyStatus, 0, len(p.order))
+	now := time.Now()
 	for _, u := range p.order {
 		pr := p.proxies[u]
 		if pr == nil {
@@ -123,7 +124,7 @@ func (p *Pool) Status() []ProxyStatus {
 			Healthy:  pr.healthy,
 			Disabled: pr.disabled,
 			Fails:    pr.fails,
-			Cooldown: pr.cooldownUntil.Sub(time.Now()).String(),
+			Cooldown: formatCooldown(pr.cooldownUntil.Sub(now)),
 		})
 	}
 	return out
@@ -160,6 +161,25 @@ func (p *Pool) SetEnabled(proxyURL string, enabled bool) {
 	if pr := p.proxies[proxyURL]; pr != nil {
 		pr.disabled = !enabled
 	}
+}
+
+func formatCooldown(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	d = d.Round(time.Second)
+	h := int64(d / time.Hour)
+	d -= time.Duration(h) * time.Hour
+	m := int64(d / time.Minute)
+	d -= time.Duration(m) * time.Minute
+	s := int64(d / time.Second)
+	if h > 0 {
+		return fmt.Sprintf("%dh%dm%ds", h, m, s)
+	}
+	if m > 0 {
+		return fmt.Sprintf("%dm%ds", m, s)
+	}
+	return fmt.Sprintf("%ds", s)
 }
 
 func (p *Pool) MarkSuccess(proxyURL string) {

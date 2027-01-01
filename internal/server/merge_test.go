@@ -55,15 +55,15 @@ func TestMergedWebUIAndAPI(t *testing.T) {
 	h := newTestServer(t, "tok")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("root without token: want 401, got %d", rec.Code)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Admin Token") {
+		t.Fatalf("root without token: want login page, got %d", rec.Code)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Admin-Token", "tok")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code < 300 || rec.Code >= 400 {
-		t.Fatalf("root with token: want 3xx redirect to index, got %d", rec.Code)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+		t.Fatalf("root with token: want html, got %d", rec.Code)
 	}
 	req = httptest.NewRequest(http.MethodGet, "/api/status", nil)
 	req.Header.Set("X-Admin-Token", "tok")
@@ -76,5 +76,10 @@ func TestMergedWebUIAndAPI(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("/v1/models without key: want 401, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("/api/status without token: want 401, got %d", rec.Code)
 	}
 }
