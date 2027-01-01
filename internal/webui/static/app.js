@@ -6,7 +6,7 @@ function api(path, opts = {}) {
   const h = opts.headers || {};
   if (token) h['X-Admin-Token'] = token;
   return fetch(path, { ...opts, headers: h }).then(async r => {
-    if (r.status === 401) { $('#admintoken').style.borderColor = '#f7768e'; throw new Error('unauthorized'); }
+    if (r.status === 401) { window.location.href = '/login'; throw new Error('unauthorized'); }
     return r.json();
   });
 }
@@ -142,12 +142,36 @@ function renderLogs(logs) {
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function escAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
 
-$('#admintoken').addEventListener('change', e => { token = e.target.value; localStorage.setItem('adminToken', token); refresh(); });
+$('#logout').addEventListener('click', () => {
+  localStorage.removeItem('adminToken');
+  window.location.href = '/logout';
+});
+
+function autosize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.max(38, el.scrollHeight) + 'px';
+}
+document.querySelectorAll('textarea').forEach(el => {
+  el.addEventListener('input', () => autosize(el));
+  autosize(el);
+});
+function resetKeyForm() {
+  for (const id of ['#kname', '#ktoken', '#kmodels']) {
+    const el = $(id);
+    el.value = '';
+    autosize(el);
+  }
+}
+
 $('#keyform').addEventListener('submit', e => {
   e.preventDefault();
+  const name = $('#kname').value.trim();
+  const tokenValue = $('#ktoken').value.trim();
+  if (name.length < 9) { alert('名称至少需要 9 个字符'); $('#kname').focus(); return; }
+  if (tokenValue.length < 9) { alert('API Key 至少需要 9 个字符'); $('#ktoken').focus(); return; }
   const models = $('#kmodels').value.split(',').map(s => s.trim()).filter(Boolean);
-  api('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('#kname').value, token: $('#ktoken').value, models }) })
-    .then(() => { refresh(); $('#kname').value = ''; $('#ktoken').value = ''; $('#kmodels').value = ''; })
+  api('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, token: tokenValue, models }) })
+    .then(() => { refresh(); resetKeyForm(); })
     .catch(() => alert('新增失败'));
 });
 

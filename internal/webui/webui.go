@@ -163,6 +163,10 @@ func (a *Admin) keysHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name and token required"})
 			return
 		}
+		if len([]rune(in.Name)) < 9 || len([]rune(in.Token)) < 9 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name and token must be at least 9 characters"})
+			return
+		}
 		k := auth.Key{Name: in.Name, Token: in.Token, Models: in.Models, Enabled: true}
 		if in.Enabled != nil {
 			k.Enabled = *in.Enabled

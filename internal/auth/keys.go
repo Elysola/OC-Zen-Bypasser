@@ -39,10 +39,11 @@ func newID() string {
 }
 
 func redact(token string) string {
-	if len(token) <= 8 {
+	runes := []rune(token)
+	if len(runes) < 9 {
 		return "****"
 	}
-	return token[:4] + "****" + token[len(token)-4:]
+	return string(runes[:4]) + "****" + string(runes[len(runes)-4:])
 }
 
 func (k Key) View() View {
@@ -159,6 +160,9 @@ func (s *Store) List() ([]View, error) {
 func (s *Store) Add(k Key) error {
 	if k.Token == "" {
 		return errors.New("token required")
+	}
+	if len([]rune(k.Token)) < 9 {
+		return errors.New("token must be at least 9 characters")
 	}
 	if k.Created.IsZero() {
 		k.Created = time.Now()
