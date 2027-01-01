@@ -161,9 +161,6 @@ func (s *Store) Add(k Key) error {
 	if k.Token == "" {
 		return errors.New("token required")
 	}
-	if len([]rune(k.Token)) < 9 {
-		return errors.New("token must be at least 9 characters")
-	}
 	if k.Created.IsZero() {
 		k.Created = time.Now()
 	}

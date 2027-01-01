@@ -142,10 +142,10 @@ function renderLogs(logs) {
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function escAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
 
-$('#logout').addEventListener('click', () => {
+function logout() {
   localStorage.removeItem('adminToken');
   window.location.href = '/logout';
-});
+}
 
 function autosize(el) {
   el.style.height = 'auto';
@@ -158,22 +158,56 @@ document.querySelectorAll('textarea').forEach(el => {
 function resetKeyForm() {
   for (const id of ['#kname', '#ktoken', '#kmodels']) {
     const el = $(id);
+    if (!el) continue;
     el.value = '';
     autosize(el);
   }
 }
 
-$('#keyform').addEventListener('submit', e => {
-  e.preventDefault();
-  const name = $('#kname').value.trim();
-  const tokenValue = $('#ktoken').value.trim();
-  if (name.length < 9) { alert('名称至少需要 9 个字符'); $('#kname').focus(); return; }
-  if (tokenValue.length < 9) { alert('API Key 至少需要 9 个字符'); $('#ktoken').focus(); return; }
-  const models = $('#kmodels').value.split(',').map(s => s.trim()).filter(Boolean);
+function submitKey(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const nameEl = $('#kname');
+  const tokenEl = $('#ktoken');
+  if (!nameEl || !tokenEl) return;
+  const name = nameEl.value.trim();
+  const tokenValue = tokenEl.value.trim();
+  if (!name) { alert('名称不能为空'); nameEl.focus(); return; }
+  if (tokenValue.length < 9) { alert('API Key 至少需要 9 个字符'); tokenEl.focus(); return; }
+  const modelsEl = $('#kmodels');
+  const models = (modelsEl ? modelsEl.value : '').split(',').map(s => s.trim()).filter(Boolean);
   api('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, token: tokenValue, models }) })
     .then(() => { refresh(); resetKeyForm(); })
     .catch(() => alert('新增失败'));
-});
+}
+
+function connectEvents() {
+  if (!window.EventSource) {
+    refresh();
+    setInterval(refresh, 5000);
+    return;
+  }
+  const source = new EventSource('/api/events');
+  source.onmessage = event => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data && data.stats) statsData = data.stats;
+      if (data && data.status) {
+        renderOverview(data.status);
+        renderKeys(data.keys || []);
+        renderModels(data.models || []);
+        renderPool(data.pool || []);
+        renderSessions(data.stats || { short: {} });
+        renderLogs(data.logs || []);
+        $('#status').textContent = '运行中 · ' + new Date().toLocaleTimeString();
+      }
+    } catch (err) {
+      console.error('event parse failed', err);
+    }
+  };
+  source.onerror = () => {
+    if (token && $('#status')) $('#status').textContent = '重连中…';
+  };
+}
 
 refresh();
-setInterval(refresh, 5000);
+connectEvents();

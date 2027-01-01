@@ -38,7 +38,7 @@ form textarea{flex:1 1 260px;min-width:220px}
 <header>
   <h1>OC Zen Bypasser</h1>
   <span class="sub" id="status"></span>
-  <button class="logout" id="logout" type="button">登出</button>
+  <button class="logout" id="logout" type="button" onclick="logout()">登出</button>
 </header>
 <main>
   <details class="card" open>
@@ -48,8 +48,8 @@ form textarea{flex:1 1 260px;min-width:220px}
   <details class="card" open>
     <summary>API Keys</summary>
     <div class="content">
-      <form id="keyform">
-        <textarea id="kname" placeholder="名称（至少 9 个字符）" required></textarea>
+      <form id="keyform" onsubmit="submitKey(event)">
+        <textarea id="kname" placeholder="名称" required></textarea>
         <textarea id="ktoken" placeholder="API Key（至少 9 个字符）" required></textarea>
         <textarea id="kmodels" placeholder="模型白名单(逗号分隔,留空=全部)"></textarea>
         <button type="submit">新增</button>

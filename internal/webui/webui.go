@@ -52,6 +52,7 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("/api/stats", a.guard(a.statsHandler))
 	mux.HandleFunc("/api/logs", a.guard(a.logsHandler))
 	mux.HandleFunc("/api/status", a.guard(a.statusHandler))
+	mux.HandleFunc("/api/events", a.guard(a.eventsHandler))
 	mux.Handle("/", a.guardFile())
 	return mux
 }
@@ -139,6 +140,49 @@ func (a *Admin) handleLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+func (a *Admin) eventsHandler(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "streaming unsupported"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher.Flush()
+	send := func() {
+		keys, _ := a.keys.List()
+		payload := map[string]any{
+			"stats": a.stats.Snapshot(),
+			"status": map[string]any{
+				"uptime":  formatDuration(time.Since(a.started)),
+				"keys":    len(keys),
+				"proxies": a.pool.Count(),
+				"healthy": len(a.pool.Healthy()),
+				"models":  len(a.models.FreeModels()),
+			},
+			"keys":   keys,
+			"models": a.models.FreeModels(),
+			"pool":   a.pool.Status(),
+			"logs":   logger.Recent(),
+		}
+		data, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+	}
+	send()
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			send()
+		}
+	}
+}
+
 func (a *Admin) keysHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -163,8 +207,8 @@ func (a *Admin) keysHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name and token required"})
 			return
 		}
-		if len([]rune(in.Name)) < 9 || len([]rune(in.Token)) < 9 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name and token must be at least 9 characters"})
+		if len([]rune(in.Token)) < 9 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "token must be at least 9 characters"})
 			return
 		}
 		k := auth.Key{Name: in.Name, Token: in.Token, Models: in.Models, Enabled: true}
